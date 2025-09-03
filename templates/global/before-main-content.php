@@ -1,28 +1,42 @@
 <?php
-if ( ! defined( 'ABSPATH' ) ) {
-    exit; // Exit if accessed directly
-}
-$template = get_option( 'template' );
-switch( $template ) {
-    case 'twentyeleven' :
-        echo '<div id="primary"><div id="content" role="main" class="twentyeleven">';
-        break;
-    case 'twentytwelve' :
-        echo '<div id="primary" class="site-content"><div id="content" role="main" class="twentytwelve">';
-        break;
-    case 'twentythirteen' :
-        echo '<div id="primary" class="site-content"><div id="content" role="main" class="entry-content twentythirteen">';
-        break;
-    case 'twentyfourteen' :
-        echo '<div id="primary" class="content-area"><div id="content" role="main" class="site-content twentyfourteen"><div class="tfwc">';
-        break;
-    case 'twentyfifteen' :
+/**
+ * Template for displaying before main content.
+ *
+ * This template can be overridden by copying it to yourtheme/learnpress/global/before-main-content.php.
+ *
+ * @author  ThimPress
+ * @package  Learnpress/Templates
+ * @version  3.0.0
+ */
 
-        echo '<div id="primary" class="content-area">';
-		echo "\t" . '<main id="main" class="site-main twentyfifteen" role="main">';
-        break;
-    default :
-        echo '<div id="container" class="container-wrap"><div id="content" role="main" class="container">';
-        break;
-}
-echo '<!-- .learn-press --><div class="learn-press">';
+
+defined( 'ABSPATH' ) || exit();
+?>
+
+<?php $user = learn_press_get_current_user(); ?>
+
+<?php if ( learn_press_is_course() ) { ?>
+
+<div id="lp-single-course" class="lp-single-course">
+
+	<?php if ( ! learn_press_get_page_link( 'checkout' ) && ( $user->is_admin() || $user->is_instructor() ) ) { ?>
+
+		<?php
+		$message = __( 'The LearnPress <strong>Checkout</strong> page is not set up.', 'learnpress' );
+
+		if ( $user->is_instructor() ) {
+			$message .= __( 'Please contact the administrator to set up this page.', 'learnpress' );
+		} else {
+			$message .= sprintf( __( 'Please <a href=\"%s\" target=\"_blank\">setup</a> it so users can purchase courses.', 'learnpress' ), admin_url( 'admin.php?page=learn-press-settings&tab=checkout' ) );
+		}
+		?>
+
+		<?php learn_press_display_message( $message, 'error' ); ?>
+
+	<?php } ?>
+
+	<?php } else { ?>
+
+	<div id="lp-archive-courses" class="lp-archive-courses">
+
+		<?php } ?>

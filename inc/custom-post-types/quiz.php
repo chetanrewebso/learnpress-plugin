@@ -1,207 +1,231 @@
 <?php
 /**
- * Project:     learnpress.
- * Author:      GiapNV
- * Date:        1/23/15
+ * Class LP_Quiz_Post_Type
  *
- * Copyright 2007-2014 thimpress.com. All rights reserved.
+ * @author  ThimPress
+ * @package LearnPress/Classes
+ * @version 4.0.0
  */
 
-if ( !defined( 'ABSPATH' ) ) {
-	exit; // Exit if accessed directly
-}
-define( 'LPR_QUIZ_SLUG', 'quiz' );
-if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
-	// class LPR_Quiz_Post_Type
-	final class LPR_Quiz_Post_Type {
-		private static $loaded = false;
+use LearnPress\Models\QuizPostModel;
 
-		function __construct() {
-			if ( self::$loaded ) return;
+defined( 'ABSPATH' ) || exit();
 
-			add_action( 'init', array( $this, 'register_post_type' ) );
-			add_action( 'admin_init', array( $this, 'add_meta_boxes' ), 0 );
-			add_action( 'admin_head', array( $this, 'enqueue_script' ) );
-			add_filter( 'manage_lpr_quiz_posts_columns', array( $this, 'columns_head' ) );
-			add_action( 'manage_lpr_quiz_posts_custom_column', array( $this, 'columns_content' ), 10, 2 );
-			add_action( 'save_post_lpr_quiz', array( $this, 'update_quiz_meta' ) );
-			add_filter( 'posts_fields', array( $this, 'posts_fields' ) );
-			add_filter( 'posts_join_paged', array( $this, 'posts_join_paged' ) );
-			add_filter( 'posts_where_paged', array( $this, 'posts_where_paged' ) );
-			add_filter( 'posts_orderby', array( $this, 'posts_orderby' ) );
-			add_filter( 'manage_edit-lpr_quiz_sortable_columns', array( $this, 'columns_sortable' ) );
-			add_action( 'save_post', array( $this, 'save' ) );
+if ( ! class_exists( 'LP_Quiz_Post_Type' ) ) {
 
-			self::$loaded = true;
-		}
+	/**
+	 * Class LP_Quiz_Post_Type
+	 */
+	final class LP_Quiz_Post_Type extends LP_Abstract_Post_Type {
 
-		function save() {
+		/**
+		 * @var null
+		 */
+		protected static $_instance = null;
 
-			if ( get_post_type() != 'lpr_quiz' ) {
-				return;
-			}
+		/**
+		 * @var array
+		 */
+		public static $metaboxes = array();
 
-			$duration = learn_press_get_request( '_lpr_duration', 0 );
+		/**
+		 * @var string
+		 */
+		protected $_post_type = LP_QUIZ_CPT;
 
-			if ( !is_null( $duration ) && $duration > 0 ) {
-				return;
-			}
-			$_POST['_lpr_duration'] = 10;
+		/**
+		 * LP_Quiz_Post_Type constructor.
+		 *
+		 * @param $post_type
+		 * @param mixed
+		 */
+		public function __construct() {
+
+			//$this->add_map_method( 'before_delete', 'before_delete_quiz' );
+
+			add_action( 'learn-press/admin/after-enqueue-scripts', array( $this, 'data_quiz_editor' ) );
+
+			add_filter( 'views_edit-' . LP_QUIZ_CPT, array( $this, 'views_pages' ), 10 );
+			add_filter( 'posts_where_paged', array( $this, 'posts_where_paged' ), 10 );
+
+			parent::__construct();
 		}
 
 		/**
-		 * Register quiz post type
+		 * Add filters to lesson view.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array $views
+		 *
+		 * @return array
 		 */
-		function register_post_type() {
-			register_post_type( 'lpr_quiz',
-				apply_filters( 'lpr_quiz_post_type_args',
+		public function views_pages( array $views ): array {
+			$count_unassigned_quiz = LP_Course_DB::getInstance()->get_total_item_unassigned( LP_QUIZ_CPT );
+
+			if ( $count_unassigned_quiz > 0 ) {
+				$views['unassigned'] = sprintf(
+					'<a href="%s" class="%s">%s <span class="count">(%d)</span></a>',
+					admin_url( 'edit.php?post_type=' . LP_QUIZ_CPT . '&unassigned=yes' ),
+					isset( $_GET['unassigned'] ) ? 'current' : '',
+					__( 'Unassigned', 'learnpress' ),
+					$count_unassigned_quiz
+				);
+			}
+
+			return $views;
+		}
+
+		/**
+		 * Register quiz post type.
+		 */
+		public function args_register_post_type(): array {
+			$args = apply_filters(
+				'lp_quiz_post_type_args',
+				array(
+					'labels'              => array(
+						'name'               => esc_html__( 'Quizzes', 'learnpress' ),
+						'menu_name'          => esc_html__( 'Quizzes', 'learnpress' ),
+						'singular_name'      => esc_html__( 'Quiz', 'learnpress' ),
+						'add_new_item'       => esc_html__( 'Add A New Quiz', 'learnpress' ),
+						'edit_item'          => esc_html__( 'Edit Quiz', 'learnpress' ),
+						'all_items'          => esc_html__( 'Quizzes', 'learnpress' ),
+						'view_item'          => esc_html__( 'View Quiz', 'learnpress' ),
+						'add_new'            => esc_html__( 'New Quiz', 'learnpress' ),
+						'update_item'        => esc_html__( 'Update Quiz', 'learnpress' ),
+						'search_items'       => esc_html__( 'Search Quizzes', 'learnpress' ),
+						'not_found'          => sprintf( __( 'You haven\'t had any quizzes yet. Click <a href="%s">Add new</a> to start', 'learnpress' ), admin_url( 'post-new.php?post_type=lp_quiz' ) ),
+						'not_found_in_trash' => esc_html__( 'There was no quiz found in the trash', 'learnpress' ),
+					),
+					'public'              => true,
+					'publicly_queryable'  => true,
+					'show_ui'             => true,
+					'has_archive'         => false,
+					'capability_type'     => LP_LESSON_CPT,
+					'map_meta_cap'        => true,
+					'show_in_menu'        => 'learn_press',
+					'show_in_rest'        => true,
+					'show_in_admin_bar'   => true,
+					'show_in_nav_menus'   => true,
+					'supports'            => array(
+						'title',
+						'editor',
+						'revisions',
+					),
+					'hierarchical'        => true,
+					'rewrite'             => array(
+						'slug'         => 'quizzes',
+						'hierarchical' => true,
+						'with_front'   => false,
+					),
+					'exclude_from_search' => true,
+				)
+			);
+
+			return $args;
+		}
+
+		/**
+		 * Load data for quiz editor.
+		 *
+		 * @since 3.0.0
+		 */
+		public function data_quiz_editor() {
+			if ( LP_QUIZ_CPT !== get_post_type() ) {
+				return;
+			}
+
+			global $post;
+
+			$quiz = LP_Quiz::get_quiz( $post->ID );
+
+			$user_id                   = get_current_user_id();
+			$default_new_question_type = get_user_meta( $user_id, '_learn_press_memorize_question_types', true ) ? get_user_meta( $user_id, '_learn_press_memorize_question_types', true ) : 'true_or_false';
+
+			$hidden_questions          = get_post_meta( $post->ID, '_lp_hidden_questions', true );
+			$hidden_questions_settings = get_post_meta( $post->ID, '_hidden_questions_settings', true );
+
+			wp_localize_script(
+				'learn-press-admin-quiz-editor',
+				'lp_quiz_editor',
+				apply_filters(
+					'learn-press/admin-localize-quiz-editor',
 					array(
-						'labels'             => array(
-							'name'          => __( 'Quizzes', 'learn_press' ),
-							'menu_name'     => __( 'Quizzes', 'learn_press' ),
-							'singular_name' => __( 'Quiz', 'learn_press' ),
-							'add_new_item'  => __( 'Add New Quiz', 'learn_press' ),
-							'edit_item'     => __( 'Edit Quiz', 'learn_press' ),
-							'all_items'     => __( 'Quizzes', 'learn_press' ),
+						'root'          => array(
+							'quiz_id'     => $post->ID,
+							'ajax'        => admin_url( '' ),
+							'action'      => 'admin_quiz_editor',
+							'nonce'       => wp_create_nonce( 'learnpress_admin_quiz_editor' ),
+							'types'       => LP_Question::get_types(),
+							'default_new' => $default_new_question_type,
 						),
-						'public'             => true,
-						'publicly_queryable' => true,
-						'show_ui'            => true,
-						'has_archive'        => false,
-						'capability_type'    => LPR_LESSON_CPT,
-						'map_meta_cap'       => true,
-						'show_in_menu'       => 'learn_press',
-						'show_in_admin_bar'  => true,
-						'show_in_nav_menus'  => true,
-						'supports'           => array(
-							'title',
-							'editor',
-							'revisions',
-							'author'
+						'chooseItems'   => array(
+							'open'       => false,
+							'addedItems' => array(),
+							'items'      => array(),
 						),
-						'hierarchical'       => true,
-						'rewrite'            => array( 'slug' => _x( 'quizzes', 'Permalink Slug', 'learn_press' ), 'hierarchical' => true, 'with_front' => false )
-					)
-				)
-			);
-		}
-
-		function add_meta_boxes() {
-
-			$prefix                                        = '_lpr_';
-			$meta_box                                      = apply_filters(
-				'learn_press_quiz_question_meta_box_args',
-				array(
-					'title'      => __( 'Questions', 'learn_press' ),
-					'post_types' => LPR_QUIZ_CPT,
-					'id'         => 'questions',
-					'fields'     => array(
-						array(
-							'name' => '',
-							'desc' => '',
-							'id'   => "{$prefix}quiz_question",
-							'type' => 'quiz_question'
-						)
-					)
-				)
-			);
-			$GLOBALS['learn_press_quiz_question_meta_box'] = new RW_Meta_Box( $meta_box );
-
-			new RW_Meta_Box(
-				array(
-					'title'      => __( 'LearnPress Quiz Settings', 'learn_press' ),
-					'post_types' => LPR_QUIZ_CPT,
-					'context'    => 'normal',
-					'priority'   => 'high',
-					'fields'     => array(
-						array(
-							'name' => __( 'Quiz Duration', 'learn_press' ),
-							'desc' => __( 'Quiz duration in minutes, default 10 minutes', 'learn_press' ),
-							'id'   => "{$prefix}duration",
-							'type' => 'number',
-							'min'  => 0,
-							'std'  => 10
+						'i18n'          => apply_filters(
+							'learn-press/quiz-editor/i18n',
+							array(
+								'option'                 => esc_html__( 'Option', 'learnpress' ),
+								'unique'                 => learn_press_uniqid(),
+								'back'                   => esc_html__( 'Back', 'learnpress' ),
+								'selected_items'         => esc_html__( 'Selected items', 'learnpress' ),
+								'new_option'             => esc_html__( 'New Option', 'learnpress' ),
+								'confirm_trash_question' => esc_html__( 'Do you want to move the "{{QUESTION_NAME}}" question to the trash?', 'learnpress' ),
+								'question_labels'        => array(
+									'singular' => esc_html__( 'Question', 'learnpress' ),
+									'plural'   => esc_html__( 'Questions', 'learnpress' ),
+								),
+								'confirm_remove_blanks'  => esc_html__( 'Are you sure to remove all the blanks?', 'learnpress' ),
+							)
 						),
-						array(
-							'name' => __( 'Re-take quiz', 'learn_press' ),
-							'id'   => "{$prefix}retake_quiz",
-							'type' => 'number',
-							'desc' => __( 'How many times the user can re-take this quiz. Set to 0 to disable', 'learn_press' ),
-							'min'  => 0
-						),
-						array(
-							'name' => __( 'Show correct answer', 'learn_press' ),
-							'id'   => "{$prefix}show_quiz_result",
-							'type' => 'checkbox',
-							'desc' => __( 'Show the correct answer in result of the quiz.', 'learn_press' ),
-							'std'  => 0
-						),
-						array(
-							'name' => __( 'Show question answer immediately', 'learn_press' ),
-							'id'   => "{$prefix}show_question_answer",
-							'type' => 'checkbox',
-							'desc' => __( 'Show the correct answer and explanation (if exists) of the question right after student answered.', 'learn_press' ),
-							'std'  => 0
+						'listQuestions' => array(
+							'questions'                 => $quiz->quiz_editor_get_questions(),
+							'hidden_questions'          => ! empty( $hidden_questions ) ? $hidden_questions : array(),
+							'hidden_questions_settings' => $hidden_questions_settings ? $hidden_questions_settings : array(),
+							'disableUpdateList'         => false,
+							'supportAnswerOptions'      => learn_press_get_question_support_answer_options(),
 						),
 					)
 				)
 			);
 		}
 
-		function enqueue_script() {
-			if ( 'lpr_quiz' != get_post_type() ) return;
-			ob_start();
-			?>
-			<script>
-				var form = $('#post');
+		/**
+		 * Delete all questions assign to quiz.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param $post_id
+		 */
+		public function before_delete_quiz( $post_id ) {
+			if ( get_post_type( $post_id ) !== LP_QUIZ_CPT ) {
+				return;
+			}
 
-				form.submit(function (evt) {
-					var $title = $('#title'),
-						is_error = false;
-					window.learn_press_before_update_quiz_message = [];
-					if (0 == $title.val().length) {
-						window.learn_press_before_update_quiz_message.push('<?php _e( 'Please enter the title of the quiz', 'learn_press' );?>');
-						$title.focus();
-						is_error = true;
-					}
+			$curd = new LP_Quiz_CURD();
+			// remove question from course items
+			$curd->delete( $post_id );
+		}
 
-					/* hook */
-					is_error = form.triggerHandler('learn_press_question_before_update') === false;
+		/**
+		 * Admin editor
+		 *
+		 * @since 3.3.0
+		 * @version 1.0.1
+		 * @return void
+		 */
+		public function admin_editor() {
+			global $post;
 
-					if (window.learn_press_before_update_quiz_message.length /*true == is_error*/) {
-						if (window.learn_press_before_update_quiz_message.length) {
-							alert("Error: \n" + window.learn_press_before_update_quiz_message.join("\n\n"))
-						}
-						evt.preventDefault();
-						return false;
-					}
-				});
-			</script>
-			<?php
-			$script = ob_get_clean();
-			$script = preg_replace( '!</?script>!', '', $script );
-			learn_press_enqueue_script( $script );
+			$quiz_id       = $post->ID;
+			$quizPostModel = QuizPostModel::find( $quiz_id, true );
+			if ( ! $quizPostModel instanceof QuizPostModel ) {
+				return;
+			}
 
-			ob_start();
-			?>
-			<script type="text/html" id="tmpl-form-quick-add-question">
-				<div id="lpr-form-quick-add-question" class="lpr-quick-add-form">
-					<input type="text">
-					<select class="lpr-question-types lpr-select2" name="lpr_question[type]" id="lpr-quiz-question-type">
-						<?php if ( $questions = LPR_Question_Factory::get_types() ): ?>
-							<?php foreach ( $questions as $type ): ?>
-								<option value="<?php echo $type; ?>"><?php echo learn_press_question_slug_to_title( $type ); ?></option>
-							<?php endforeach; ?>
-						<?php endif; ?>
-					</select>
-					<button class="button" data-action="add" type="button"><?php _e( 'Add [Enter]', 'learn_press' ); ?></button>
-					<button data-action="cancel" class="button" type="button"><?php _e( 'Cancel [ESC]', 'learn_press' ); ?></button>
-					<span class="lpr-ajaxload">...</span>
-				</div>
-			</script>
-			<?php
-			$js_template = ob_get_clean();
-			learn_press_enqueue_script( $js_template, true );
+			do_action( 'learn-press/admin/edit-quiz/layout', $quizPostModel );
 		}
 
 		/**
@@ -211,20 +235,30 @@ if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
 		 *
 		 * @return array
 		 */
-		function columns_head( $columns ) {
-
-			// append new column after title column
+		public function columns_head( $columns ) {
 			$pos = array_search( 'title', array_keys( $columns ) );
-			if ( false !== $pos && !array_key_exists( 'lpr_course', $columns ) ) {
+
+			if ( false !== $pos && ! array_key_exists( LP_COURSE_CPT, $columns ) ) {
 				$columns = array_merge(
 					array_slice( $columns, 0, $pos + 1 ),
-					array( 'lpr_course' => __( 'Course', 'learn_press' ), 'num_of_question' => __( 'Num. of questions', 'learn_press' ) ),
+					array(
+						'instructor'      => esc_html__( 'Author', 'learnpress' ),
+						LP_COURSE_CPT     => esc_html__( 'Course', 'learnpress' ),
+						'num_of_question' => esc_html__( 'Questions', 'learnpress' ),
+						'duration'        => esc_html__( 'Duration', 'learnpress' ),
+					),
 					array_slice( $columns, $pos + 1 )
 				);
 			}
-			unset ( $columns['taxonomy-lesson-tag'] );
+
+			unset( $columns['taxonomy-lesson-tag'] );
 			$user = wp_get_current_user();
-			if ( in_array( 'lpr_teacher', $user->roles ) ) {
+
+			if ( in_array( 'lp_teacher', $user->roles ) ) {
+				unset( $columns['instructor'] );
+			}
+
+			if ( ! empty( $columns['author'] ) ) {
 				unset( $columns['author'] );
 			}
 
@@ -237,56 +271,77 @@ if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
 		 * @param string $name
 		 * @param int    $post_id
 		 */
-		function columns_content( $name, $post_id ) {
-			switch ( $name ) {
-				case 'lpr_course':
-					$course_id = get_post_meta( $post_id, '_lpr_course', true );
+		public function columns_content( $name, $post_id = 0 ) {
+			$quizPostModel = QuizPostModel::find( $post_id, true );
+			if ( ! $quizPostModel ) {
+				return;
+			}
 
-					if ( $course_id ) {
-						$arr_params = array( 'meta_course' => intval( $course_id ) );
-						echo '<a href="' . esc_url( add_query_arg( $arr_params ) ) . '">' . get_the_title( $course_id ) . '</a>';
-						echo '<div class="row-actions">';
-						printf( '<a href="%s">%s</a>', admin_url( sprintf( 'post.php?post=%d&action=edit', $course_id ) ), __( 'Edit', 'learn_press' ) );
-						echo "&nbsp;|&nbsp;";
-						printf( '<a href="%s">%s</a>', get_the_permalink( $course_id ), __( 'View', 'learn_press' ) );
-						echo '</div>';
-					} else {
-						_e( 'Not assigned yet', 'learn_press' );
-					}
+			switch ( $name ) {
+				case 'instructor':
+					$this->column_instructor( $post_id );
+					break;
+				case 'lp_course':
+					$this->_get_item_course( $post_id );
 					break;
 				case 'num_of_question':
-					$questions = get_post_meta( $post_id, '_lpr_quiz_questions', true );
-					echo is_array( $questions ) ? sizeof( $questions ) : 0;
+					$count = $quizPostModel->count_questions();
+
+					printf(
+						'<span class="lp-label-counter %s" title="%s">%s</span>',
+						! $count ? 'disabled' : '',
+						$count ?
+							sprintf( _n( '%d question', '%d questions', $count, 'learnpress' ), $count ) :
+							__( 'This quiz has no questions', 'learnpress' ),
+						$count
+					);
+					break;
+				case 'duration':
+					$duration_str  = $quizPostModel->get_duration();
+					$duration_arr  = explode( ' ', $duration_str );
+					$duration      = $duration_arr[0];
+					$duration_type = $duration_arr[1];
+
+					if ( $duration > 0 ) {
+						$duration_str = LP_Datetime::get_string_plural_duration( $duration, $duration_type );
+					} else {
+						$duration_str = __( 'Unlimited', 'learnpress' );
+					}
+
+					echo esc_html( $duration_str );
+					break;
+				case 'preview':
+					printf(
+						'<input type="checkbox" class="learn-press-checkbox learn-press-toggle-item-preview" %s value="%s" data-nonce="%s" />',
+						get_post_meta( $post_id, '_lp_preview', true ) == 'yes' ? ' checked="checked"' : '',
+						$post_id,
+						wp_create_nonce( 'learn-press-toggle-item-preview' )
+					);
+					break;
+				default:
+					break;
+
 			}
 		}
 
 		/**
-		 * Update lesson meta data
+		 * @param $fields
 		 *
-		 * @param $quiz_id
+		 * @return string
 		 */
-		function update_quiz_meta( $quiz_id ) {
-			$course_id = get_post_meta( $quiz_id, '_lpr_course', true );
-			if ( !$course_id ) {
-				delete_post_meta( $quiz_id, '_lpr_course' );
-				update_post_meta( $quiz_id, '_lpr_course', 0 );
-			}
-		}
+		public function posts_fields( $fields ): string {
+			global $wpdb;
 
-		function posts_fields( $fields ) {
-			if ( !is_admin() ) {
-				return $fields;
-			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $fields;
-			}
-			global $post_type;
-			if ( 'lpr_quiz' != $post_type ) {
+			if ( ! $this->is_page_list_posts_on_backend() ) {
 				return $fields;
 			}
 
-			$fields = " DISTINCT " . $fields;
+			$fields = ' DISTINCT ' . $fields;
+
+			if ( $this->get_order_by() == 'question-count' ) {
+				$fields .= ", (SELECT count(*) FROM {$wpdb->prefix}learnpress_quiz_questions qq WHERE {$wpdb->posts}.ID = qq.quiz_id ) as question_count";
+			}
+
 			return $fields;
 		}
 
@@ -295,21 +350,10 @@ if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
 		 *
 		 * @return string
 		 */
-		function posts_join_paged( $join ) {
-			if ( !is_admin() ) {
+		public function posts_join_paged( $join ): string {
+			if ( ! $this->is_page_list_posts_on_backend() ) {
 				return $join;
 			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $join;
-			}
-			global $post_type;
-			if ( 'lpr_quiz' != $post_type ) {
-				return $join;
-			}
-			global $wpdb;
-			$join .= " LEFT JOIN {$wpdb->postmeta} ON {$wpdb->posts}.ID = {$wpdb->postmeta}.post_id";
-			$join .= " LEFT JOIN {$wpdb->posts} AS c ON c.ID = {$wpdb->postmeta}.meta_value";
 
 			return $join;
 		}
@@ -319,39 +363,25 @@ if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
 		 *
 		 * @return mixed|string
 		 */
-		function posts_where_paged( $where ) {
+		public function posts_where_paged( $where ) {
+			if ( ! $this->is_page_list_posts_on_backend() ) {
+				return $where;
+			}
 
-			if ( !is_admin() ) {
-				return $where;
-			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $where;
-			}
-			global $post_type;
-			if ( 'lpr_quiz' != $post_type ) {
-				return $where;
-			}
 			global $wpdb;
 
-			$where .= " AND (
-                {$wpdb->postmeta}.meta_key='_lpr_course'
-            )";
-			if ( isset ( $_GET['meta_course'] ) ) {
-
-				$where .= " AND (
-                	{$wpdb->postmeta}.meta_value=" . intval( $_GET['meta_course'] ) . ")";
-			}
-			if ( isset( $_GET['s'] ) ) {
-				$s = $_GET['s'];
-				if ( empty( $s ) ) {
-					$where .= " AND ( c.post_title IS NULL)";
-				} else {
-					$where = preg_replace(
-						"/\.post_content\s+LIKE\s*(\'[^\']+\')\s*\)/",
-						" .post_content LIKE '%$s%' ) OR (c.post_title LIKE '%$s%' )", $where
-					);
-				}
+			if ( 'yes' === LP_Request::get( 'unassigned' ) ) {
+				$where .= $wpdb->prepare(
+					"
+                    AND {$wpdb->posts}.ID NOT IN(
+                        SELECT si.item_id
+                        FROM {$wpdb->learnpress_section_items} si
+                        INNER JOIN {$wpdb->posts} p ON p.ID = si.item_id
+                        WHERE p.post_type = %s
+                    )
+                ",
+					LP_QUIZ_CPT
+				);
 			}
 
 			return $where;
@@ -362,22 +392,30 @@ if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
 		 *
 		 * @return string
 		 */
-		function posts_orderby( $order_by_statement ) {
-			if ( !is_admin() ) {
+		public function posts_orderby( $order_by_statement ) {
+			global $wpdb;
+
+			if ( ! $this->is_page_list_posts_on_backend() ) {
 				return $order_by_statement;
 			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $order_by_statement;
+
+			$orderby = $this->get_order_by();
+			$order   = $this->get_order_sort();
+
+			if ( $order && $orderby ) {
+				switch ( $orderby ) {
+					case 'course-name':
+						$order_by_statement = "post_title {$order}";
+						break;
+					case 'question-count':
+						$order_by_statement = "question_count {$order}";
+						break;
+					default:
+						$order_by_statement = "{$wpdb->posts}.post_title {$order}";
+				}
 			}
-			global $post_type;
-			if ( 'lpr_quiz' != $post_type ) {
-				return $order_by_statement;
-			}
-			if ( isset ( $_GET['orderby'] ) && isset ( $_GET['order'] ) ) {
-				$order_by_statement = "c.post_title {$_GET['order']}";
-				return $order_by_statement;
-			}
+
+			return $order_by_statement;
 		}
 
 		/**
@@ -385,10 +423,76 @@ if ( !class_exists( 'LPR_Quiz_Post_Type' ) ) {
 		 *
 		 * @return mixed
 		 */
-		function columns_sortable( $columns ) {
-			$columns['lpr_course'] = 'course';
+		public function sortable_columns( $columns ) {
+			$columns['instructor']      = 'author';
+			$columns[ LP_COURSE_CPT ]   = 'course-name';
+			$columns['num_of_question'] = 'question-count';
+
 			return $columns;
 		}
-	} // end LPR_Quiz_Post_Type
+
+		/**
+		 * Quiz assigned view.
+		 *
+		 * @since 3.0.0
+		 */
+		// public static function quiz_assigned() {
+		//  learn_press_admin_view( 'meta-boxes/course/assigned.php' );
+		// }
+
+		public function meta_boxes() {
+			return array(
+				'quiz_assigned' => array(
+					'title'    => esc_html__( 'Assigned', 'learnpress' ),
+					'callback' => function ( $post ) {
+						learn_press_admin_view( 'meta-boxes/course/assigned.php' );
+					},
+					'context'  => 'side',
+					'priority' => 'high',
+				),
+				'quiz-editor'   => array(
+					'title'    => esc_html__( 'Questions', 'learnpress' ),
+					'callback' => array( $this, 'admin_editor' ),
+					'context'  => 'normal',
+					'priority' => 'high',
+				),
+			);
+		}
+
+		/**
+		 * @return LP_Quiz_Post_Type|null
+		 */
+		public static function instance() {
+			if ( ! self::$_instance ) {
+				self::$_instance = new self();
+			}
+
+			return self::$_instance;
+		}
+
+		/**
+		 * Handle when save post.
+		 *
+		 * @param int $post_id
+		 * @param WP_Post|null $post
+		 * @param bool $is_update
+		 *
+		 * @return void
+		 * @since 4.2.7.6
+		 * @version 1.0.0
+		 */
+		public function save_post( int $post_id, WP_Post $post = null, bool $is_update = false ) {
+			// Clear cache get quiz by id
+			$lpCache = new LP_Cache();
+			$lpCache->clear( "quizPostModel/find/{$post_id}" );
+			$lpCache->clear( "quizModel/find/{$post_id}" );
+
+			// Clear cache get question_ids of quiz
+			$lp_quiz_cache = LP_Quiz_Cache::instance();
+			$lp_quiz_cache->clear( "$post_id/question_ids" );
+		}
+	}
+
+	// LP_Quiz_Post_Type
+	$quiz_post_type = LP_Quiz_Post_Type::instance();
 }
-new LPR_Quiz_Post_Type();

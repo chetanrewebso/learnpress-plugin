@@ -1,30 +1,28 @@
 <?php
+defined( 'ABSPATH' ) || exit();
 
 /**
  * Class LP_User_Guest
+ *
+ * @author  ThimPress
+ * @package LearnPress/Classes
+ * @version 1.0
  */
-class LP_User_Guest extends LP_Abstract_User{
+class LP_User_Guest extends LP_User {
+
 	/**
-	 * @param $the_user
+	 * LP_User_Guest constructor.
+	 *
+	 * @param int $the_user
 	 */
-	function __construct( $the_user ){
-		$this->id = $the_user;
+	public function __construct( $the_user = 0 ) {
+		parent::__construct( $the_user );
 	}
 
 	/**
-	 * @static
-	 *
-	 * @return LP_User_Guest
+	 * @return string, Certificate must user_id is int, so temporary comment.
 	 */
-	static function instance(){
-		static $user;
-		if( ! $user ) {
-			if ( !session_id() ) session_start();
-			if ( empty( $_SESSION['learn_press_temp_user_id'] ) ) {
-				$_SESSION['learn_press_temp_user_id'] = time();
-			}
-			$user = new self($_SESSION['learn_press_temp_user_id']);
-		}
-		return $user;
-	}
+	/*public function get_id(): string {
+		return LP_Session_Handler::instance()->get_cookie_data();
+	}*/
 }

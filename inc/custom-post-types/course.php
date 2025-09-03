@@ -1,54 +1,76 @@
 <?php
+/**
+ * Class LP_Course_Post_Type
+ *
+ * @author  ThimPress
+ * @package LearnPress/Classes
+ * @version 3.0.1
+ */
 
-if ( !defined( 'ABSPATH' ) ) {
-	exit; // Exit if accessed directly
-}
+use LearnPress\Models\CourseModel;
+use LearnPress\Models\CoursePostModel;
 
-if ( !class_exists( 'LPR_Course_Post_Type' ) ) {
+defined( 'ABSPATH' ) || exit();
 
-	// class LPR_Course_Post_Type
-	final class LPR_Course_Post_Type {
-		protected static $loaded;
+if ( ! class_exists( 'LP_Course_Post_Type' ) ) {
 
-		function __construct() {
-			if ( self::$loaded ) return;
+	/**
+	 * Class LP_Course_Post_Type
+	 */
+	final class LP_Course_Post_Type extends LP_Abstract_Post_Type {
+		/**
+		 * @var null
+		 */
+		protected static $_instance = null;
 
-			add_action( 'init', array( $this, 'register_post_type' ) );
+		/**
+		 * @var string
+		 */
+		protected $_post_type = LP_COURSE_CPT;
 
-			add_action( 'admin_head', array( $this, 'enqueue_script' ) );
-			add_action( 'admin_init', array( $this, 'add_meta_boxes' ), 0 );
-			add_action( 'rwmb_course_curriculum_before_save_post', array( $this, 'before_save_curriculum' ) );
-			add_filter( 'manage_lpr_course_posts_columns', array( $this, 'columns_head' ) );
+		/**
+		 * Constructor
+		 */
+		public function __construct() {
+			parent::__construct();
 
-			add_filter( "rwmb__lpr_course_price_html", array( $this, 'currency_symbol' ), 5, 3 );
-
-			self::$loaded = true;
-		}
-
-		function currency_symbol( $input_html, $field, $sub_meta ) {
-			return $input_html . '<span class="lpr-course-price-symbol">' . learn_press_get_currency_symbol() . '</span>';
+			add_action( 'init', array( $this, 'register_taxonomy' ) );
+			add_filter( 'posts_where_paged', array( $this, '_posts_where_paged_course_items' ), 10 );
+			add_filter( 'posts_join_paged', array( $this, '_posts_join_paged_course_items' ), 10 );
 		}
 
 		/**
-		 * Register course post type
+		 * Register course post type.
 		 */
-		function register_post_type() {
-			$labels = array(
-				'name'               => _x( 'Courses', 'Post Type General Name', 'learn_press' ),
-				'singular_name'      => _x( 'Course', 'Post Type Singular Name', 'learn_press' ),
-				'menu_name'          => __( 'Courses', 'learn_press' ),
-				'parent_item_colon'  => __( 'Parent Item:', 'learn_press' ),
-				'all_items'          => __( 'Courses', 'learn_press' ),
-				'view_item'          => __( 'View Course', 'learn_press' ),
-				'add_new_item'       => __( 'Add New Course', 'learn_press' ),
-				'add_new'            => __( 'Add New', 'learn_press' ),
-				'edit_item'          => __( 'Edit Course', 'learn_press' ),
-				'update_item'        => __( 'Update Course', 'learn_press' ),
-				'search_items'       => __( 'Search Course', 'learn_press' ),
-				'not_found'          => __( 'No course found', 'learn_press' ),
-				'not_found_in_trash' => __( 'No course found in Trash', 'learn_press' ),
-			);
+		public function args_register_post_type(): array {
+			// Support Quick Edit multiple courses change author
+			add_post_type_support( LP_COURSE_CPT, 'author' );
 
+			$settings         = LP_Settings::instance();
+			$labels           = array(
+				'name'               => _x( 'Courses', 'Post Type General Name', 'learnpress' ),
+				'singular_name'      => _x( 'Course', 'Post Type Singular Name', 'learnpress' ),
+				'menu_name'          => __( 'Courses', 'learnpress' ),
+				'parent_item_colon'  => __( 'Parent Item:', 'learnpress' ),
+				'all_items'          => __( 'Courses', 'learnpress' ),
+				'view_item'          => __( 'View Course', 'learnpress' ),
+				'add_new_item'       => __( 'Add a New Course', 'learnpress' ),
+				'add_new'            => __( 'Add New', 'learnpress' ),
+				'edit_item'          => __( 'Edit Course', 'learnpress' ),
+				'update_item'        => __( 'Update Course', 'learnpress' ),
+				'search_items'       => __( 'Search Courses', 'learnpress' ),
+				'not_found'          => sprintf(
+					__( 'You have not had any courses yet. Click <a href="%s">Add new</a> to start', 'learnpress' ),
+					admin_url( 'post-new.php?post_type=lp_course' )
+				),
+				'not_found_in_trash' => __( 'There was no course found in the trash', 'learnpress' ),
+			);
+			$course_base      = LP_Settings::get_option( 'course_base', 'courses' );
+			$course_permalink = empty( $course_base ) ? 'courses' : $course_base;
+
+			// Set to $has_archive return link to courses page, is_archive will check is true
+			$courses_page_id = learn_press_get_page_id( 'courses' );
+			$has_archive     = $courses_page_id ? urldecode( get_page_uri( $courses_page_id ) ) : 'courses';
 
 			$args = array(
 				'labels'             => $labels,
@@ -56,28 +78,41 @@ if ( !class_exists( 'LPR_Course_Post_Type' ) ) {
 				'query_var'          => true,
 				'publicly_queryable' => true,
 				'show_ui'            => true,
-				'has_archive'        => ( $page_id = learn_press_get_page_id( 'courses' ) ) && get_post( $page_id ) ? get_page_uri( $page_id ) : _x( 'courses', 'Permalink Slug', 'learn_press' ),
-				'capability_type'    => LPR_COURSE_CPT,
+				'has_archive'        => $has_archive,
+				'capability_type'    => $this->_post_type,
 				'map_meta_cap'       => true,
 				'show_in_menu'       => 'learn_press',
 				'show_in_admin_bar'  => true,
 				'show_in_nav_menus'  => true,
+				'show_in_rest'       => true,
 				'taxonomies'         => array( 'course_category', 'course_tag' ),
-				'supports'           => array( 'title', 'editor', 'thumbnail', 'revisions', 'comments', 'author' ),
-				'hierarchical'       => true,
-				'rewrite'            => array( 'slug' => _x( 'courses', 'Permalink Slug', 'learn_press' ), 'hierarchical' => true, 'with_front' => false )
+				'supports'           => array( 'title', 'editor', 'thumbnail', 'revisions', 'comments', 'excerpt' ),
+				'hierarchical'       => false,
+				'rewrite'            => ! empty( $course_permalink ) ? array(
+					'slug'       => untrailingslashit( $course_permalink ),
+					'with_front' => false,
+				) : false,
 			);
-			register_post_type( LPR_COURSE_CPT, $args );
 
-			register_taxonomy( 'course_category', array( LPR_COURSE_CPT ),
+			return $args;
+		}
+
+		/**
+		 * Register course taxonomy.
+		 */
+		public function register_taxonomy() {
+			$category_base = LP_Settings::get_option( 'course_category_base' );
+			register_taxonomy(
+				'course_category',
+				array( LP_COURSE_CPT ),
 				array(
-					'label'             => __( 'Course Categories', 'learn_press' ),
+					'label'             => __( 'Course Categories', 'learnpress' ),
 					'labels'            => array(
-						'name'          => __( 'Course Categories', 'learn_press' ),
-						'menu_name'     => __( 'Category', 'learn_press' ),
-						'singular_name' => __( 'Category', 'learn_press' ),
-						'add_new_item'  => __( 'Add New Course Category', 'learn_press' ),
-						'all_items'     => __( 'All Categories', 'learn_press' )
+						'name'          => __( 'Course Categories', 'learnpress' ),
+						'menu_name'     => __( 'Course Category', 'learnpress' ),
+						'singular_name' => __( 'Category', 'learnpress' ),
+						'add_new_item'  => __( 'Add A New Course Category', 'learnpress' ),
+						'all_items'     => __( 'All Categories', 'learnpress' ),
 					),
 					'query_var'         => true,
 					'public'            => true,
@@ -87,31 +122,36 @@ if ( !class_exists( 'LPR_Course_Post_Type' ) ) {
 					'show_admin_column' => true,
 					'show_in_admin_bar' => true,
 					'show_in_nav_menus' => true,
+					'show_in_rest'      => true,
 					'rewrite'           => array(
-						'slug'         => _x( 'course_category', 'Permalink Slug', 'learn_press' ),
+						'slug'         => empty( $category_base ) ? 'course-category' : $category_base,
 						'hierarchical' => true,
-						'with_front'   => false
+						'with_front'   => false,
 					),
 				)
 			);
-			register_taxonomy( 'course_tag', array( LPR_COURSE_CPT ),
+
+			$tag_base = LP_Settings::get_option( 'course_tag_base' );
+			register_taxonomy(
+				'course_tag',
+				array( LP_COURSE_CPT ),
 				array(
 					'labels'                => array(
-						'name'                       => __( 'Course Tags', 'learn_press' ),
-						'singular_name'              => __( 'Tag', 'learn_press' ),
-						'search_items'               => __( 'Search Course Tags', 'learn_press' ),
-						'popular_items'              => __( 'Popular Course Tags', 'learn_press' ),
-						'all_items'                  => __( 'All Course Tags', 'learn_press' ),
+						'name'                       => __( 'Course Tags', 'learnpress' ),
+						'singular_name'              => __( 'Tag', 'learnpress' ),
+						'search_items'               => __( 'Search Course Tags', 'learnpress' ),
+						'popular_items'              => __( 'Popular Course Tags', 'learnpress' ),
+						'all_items'                  => __( 'All Course Tags', 'learnpress' ),
 						'parent_item'                => null,
 						'parent_item_colon'          => null,
-						'edit_item'                  => __( 'Edit Course Tag', 'learn_press' ),
-						'update_item'                => __( 'Update Course Tag', 'learn_press' ),
-						'add_new_item'               => __( 'Add New Course Tag', 'learn_press' ),
-						'new_item_name'              => __( 'New Course Tag Name', 'learn_press' ),
-						'separate_items_with_commas' => __( 'Separate tags with commas', 'learn_press' ),
-						'add_or_remove_items'        => __( 'Add or remove tags', 'learn_press' ),
-						'choose_from_most_used'      => __( 'Choose from the most used tags', 'learn_press' ),
-						'menu_name'                  => __( 'Tags', 'learn_press' ),
+						'edit_item'                  => __( 'Edit Course Tag', 'learnpress' ),
+						'update_item'                => __( 'Update Course Tag', 'learnpress' ),
+						'add_new_item'               => __( 'Add A New Course Tag', 'learnpress' ),
+						'new_item_name'              => __( 'New Course Tag Name', 'learnpress' ),
+						'separate_items_with_commas' => __( 'Separate tags with commas', 'learnpress' ),
+						'add_or_remove_items'        => __( 'Add or remove tags', 'learnpress' ),
+						'choose_from_most_used'      => __( 'Choose from the most used tags', 'learnpress' ),
+						'menu_name'                  => __( 'Course Tags', 'learnpress' ),
 					),
 					'public'                => true,
 					'hierarchical'          => false,
@@ -119,302 +159,468 @@ if ( !class_exists( 'LPR_Course_Post_Type' ) ) {
 					'show_in_menu'          => 'learn_press',
 					'update_count_callback' => '_update_post_term_count',
 					'query_var'             => true,
+					'show_in_rest'          => true,
 					'rewrite'               => array(
-						'slug'         => _x( 'course_tag', 'Permalink Slug', 'learn_press' ),
-						'hierarchical' => true,
-						'with_front'   => false
+						'slug'       => empty( $tag_base ) ? 'course-tag' : $tag_base,
+						'with_front' => false,
 					),
 				)
 			);
-			if ( !is_admin() ) {
-				LPR_Assets::enqueue_script( 'tipsy', LPR_PLUGIN_URL . '/assets/js/jquery.tipsy.js' );
-				LPR_Assets::enqueue_style( 'tipsy', LPR_PLUGIN_URL . '/assets/css/tipsy.css' );
-			}
-			flush_rewrite_rules();
 		}
 
 		/**
-		 * Add meta boxes to course post type page
+		 * Delete course sections before delete course.
+		 *
+		 * @param int $post_id
+		 *
+		 * @throws Exception
+		 * @since modify 4.0.9
+		 * @since 3.0.0
+		 * @editor tungnx
 		 */
-		function add_meta_boxes() {
-
-			new RW_Meta_Box( $this->curriculum_meta_box() );
-			new RW_Meta_Box( $this->settings_meta_box() );
-			new RW_Meta_Box( $this->assessment_meta_box() );
-			new RW_Meta_Box( $this->payment_meta_box() );
-
-		}
-
-		function curriculum_meta_box() {
-			$prefix = '_lpr_';
-
-			$meta_box = array(
-				'id'       => 'course_curriculum',
-				'title'    => __( 'Course Curriculum', 'learn_press' ),
-				'priority' => 'high',
-				'pages'    => array( LPR_COURSE_CPT ),
-				'fields'   => array(
-					array(
-						'name' => __( 'Course Curriculum', 'learn_press' ),
-						'id'   => "{$prefix}course_lesson_quiz",
-						'type' => 'course_lesson_quiz',
-						'desc' => '',
-					),
-				)
-			);
-
-			return apply_filters( 'learn_press_course_curriculum_meta_box_args', $meta_box );
-		}
-
-		function settings_meta_box() {
-			$prefix = '_lpr_';
-
-			$meta_box = array(
-				'id'       => 'course_settings',
-				'title'    => __( 'Course Settings', 'learn_press' ),
-				'pages'    => array( LPR_COURSE_CPT ),
-				'priority' => 'high',
-				'fields'   => array(
-					array(
-						'name' => __( 'Course Duration', 'learn_press' ),
-						'id'   => "{$prefix}course_duration",
-						'type' => 'number',
-						'desc' => __( 'The length of the course (by weeks)', 'learn_press' ),
-						'std'  => 10,
-					),
-					// array(
-					// 	'name' => __( 'Course Time', 'learn_press' ),
-					// 	'id'   => "{$prefix}course_time",
-					// 	'type' => 'text',
-					// 	'desc' => 'Course start and end time. Example:2-4pm',
-					// ),
-					array(
-						'name' => __( 'Number of Students Enrolled', 'learn_press' ),
-						'id'   => "{$prefix}course_student",
-						'type' => 'number',
-						'desc' => __( 'The number of students took this course', 'learn_press' ),
-						'std'  => 0,
-					),
-					array(
-						'name' => __( 'Maximum students can take the course', 'learn_press' ),
-						'id'   => "{$prefix}max_course_number_student",
-						'type' => 'number',
-						'desc' => __( 'Maximum Number Student of the Course', 'learn_press' ),
-						'std'  => 1000,
-					),
-					array(
-						'name' => __( 'Re-take course', 'learn_press' ),
-						'id'   => "{$prefix}retake_course",
-						'type' => 'number',
-						'desc' => __( 'How many times the user can re-take this course. Set to 0 to disable', 'learn_press' ),
-						'std'  => '0',
-					),
-
-				)
-			);
-
-			return apply_filters( 'learn_press_course_settings_meta_box_args', $meta_box );
-		}
-
-		function assessment_meta_box() {
-			$prefix = '_lpr_';
-
-			$meta_box = array(
-				'id'       => 'course_assessment',
-				'title'    => __( 'Course Assessment Settings', 'learn_press' ),
-				'priority' => 'high',
-				'pages'    => array( LPR_COURSE_CPT ),
-				'fields'   => array(
-					array(
-						'name'    => __( 'Course Final Quiz', 'learn_press' ),
-						'id'      => "{$prefix}course_final",
-						'type'    => 'radio',
-						'desc'    => __( 'If Final Quiz option is checked, then the course will be assessed by result of the last quiz, else the course will be assessed by the progress of learning lessons', 'learn_press' ),
-						'options' => array(
-							'no'  => __( 'No Final Quiz', 'learn_press' ),
-							'yes' => __( 'Using Final Quiz', 'learn_press' )
-						),
-						'std'     => 'no'
-					),
-					array(
-						'name' => __( 'Passing Condition', 'learn_press' ),
-						'id'   => "{$prefix}course_condition",
-						'type' => 'number',
-						'min'  => 1,
-						'max'  => 100,
-						'desc' => __( 'The percentage of quiz result to finish the course', 'learn_press' ),
-						'std'  => 50
-					)
-				)
-			);
-			return apply_filters( 'learn_press_course_assessment_metabox', $meta_box );
-		}
-
-		function payment_meta_box() {
-
-			$prefix = '_lpr_';
-
-			$meta_box = array(
-				'id'       => 'course_payment',
-				'title'    => __( 'Course Payment Settings', 'learn_press' ),
-				'priority' => 'high',
-				'pages'    => array( LPR_COURSE_CPT ),
-				'fields'   => array(
-					array(
-						'name'    => __( 'Enrolled Require', 'learn_press' ),
-						'id'      => "{$prefix}course_enrolled_require",
-						'type'    => 'radio',
-						'desc'    => __( 'Require users logged in to study or public to all', 'learn_press' ),
-						'options' => array(
-							'yes' => __( 'Yes, enroll is required', 'learn_press' ),
-							'no'  => __( 'No', 'learn_press' ),
-						),
-						'std'     => 'yes',
-						'class'   => 'hide-if-js'
-					),
-					array(
-						'name'    => __( 'Course Payment', 'learn_press' ),
-						'id'      => "{$prefix}course_payment",
-						'type'    => 'radio',
-						'desc'    => __( 'If Paid be checked, An administrator will review then set course price and commission', 'learn_press' ),
-						'options' => array(
-							'free'     => __( 'Free', 'learn_press' ),
-							'not_free' => __( 'Paid', 'learn_press' ),
-						),
-						'std'     => 'free',
-						'class'   => 'lpr-course-payment-field'
-					)
-				)
-			);
-
-			if ( current_user_can( 'manage_options' ) ) {
-				$message = __( 'If free, this field is empty or set 0. (Only admin can edit this field)', 'learn_press' );
-				$price   = 0;
-
-				if ( isset( $_GET['post'] ) ) {
-					$course_id = $_GET['post'];
-					$type      = get_post_meta( $course_id, '_lpr_course_payment', true );
-					if ( $type != 'free' ) {
-						$suggest_price = get_post_meta( $course_id, '_lpr_course_suggestion_price', true );
-						if ( isset( $suggest_price ) ) {
-							$message = __( 'This course is enrolled require and the suggestion price is ', 'learn_press' ) . '<span>' . learn_press_get_currency_symbol() . $suggest_price . '</span>';
-							$price   = $suggest_price;
-						}
-					} else {
-						$message = __( 'This course is free.', 'learn_press' );
-					};
-				}
-				array_push(
-					$meta_box['fields'],
-					array(
-						'name'  => __( 'Course Price', 'learn_press' ),
-						'id'    => "{$prefix}course_price",
-						'type'  => 'number',
-						'min'   => 0,
-						'step'  => 0.01,
-						'desc'  => $message,
-						'std'   => $price,
-						'class' => 'lpr-course-price-field hide-if-js'
-					)
-				);
-			} else {
-				array_push(
-					$meta_box['fields'],
-					array(
-						'name'  => __( 'Course Suggestion Price', 'learn_press' ),
-						'id'    => "{$prefix}course_suggestion_price",
-						'type'  => 'number',
-						'min'   => 0,
-						'step'  => 0.01,
-						'desc'  => __( 'The course price you want to suggest for admin to set.', 'learn_press' ),
-						'class' => 'lpr-course-price-field hide-if-js',
-						'std'   => 0
-					)
-				);
-			}
-			return apply_filters( 'learn_press_course_payment_meta_box_args', $meta_box );
-		}
-
-		function before_save_curriculum() {
-			if ( $sections = $_POST['_lpr_course_lesson_quiz'] ) foreach ( $sections as $k => $section ) {
-				if ( empty( $section['name'] ) ) {
-					unset( $_POST['_lpr_course_lesson_quiz'][$k] );
-				}
-				$_POST['_lpr_course_lesson_quiz'] = array_values( $_POST['_lpr_course_lesson_quiz'] );
+		public function before_delete( int $post_id ) {
+			// Delete course from table learnpress_courses
+			$courseModel = CourseModel::find( $post_id, true );
+			if ( $courseModel ) {
+				$courseModel->delete();
 			}
 
+			$course = learn_press_get_course( $post_id );
+			if ( ! $course ) {
+				return;
+			}
+			$course->delete_relate_data_when_delete_course();
 		}
 
-		function enqueue_script() {
-			if ( 'lpr_course' != get_post_type() ) return;
-			ob_start();
-			global $post;
-			?>
-			<script>
-				window.course_id = <?php echo $post->ID;?>, form = $('#post');
-				form.submit(function (evt) {
-					var $title = $('#title'),
-						$curriculum = $('.lpr-curriculum-section:not(.lpr-empty)'),
-						is_error = false;
-					if (0 == $title.val().length) {
-						alert('<?php _e( 'Please enter the title of the course', 'learn_press' );?>');
-						$title.focus();
-						is_error = true;
-					} else if (0 == $curriculum.length) {
-						alert('<?php _e( 'Please add at least one section for the course', 'learn_press' );?>');
-						$('.lpr-curriculum-section .lpr-section-name').focus();
-						is_error = true;
-					} else {
-						$curriculum.each(function () {
-							var $section = $('.lpr-section-name', this);
-							if (0 == $section.val().length) {
-								alert('<?php _e( 'Please enter the title of the section', 'learn_press' );?>');
-								$section.focus();
-								is_error = true;
-								return false;
-							}
-						});
-					}
-					if ($('input[name="_lpr_course_payment"]:checked').val() == 'not_free' && $('input[name="_lpr_course_price"]').val() <= 0) {
-						alert('<?php _e( 'Please set a price for this course', 'learn_press' );?>');
-						is_error = true;
-						$('input[name="_lpr_course_price"]').focus();
-					}
-					if (true == is_error) {
-						evt.preventDefault();
-						return false;
-					}
-				});
-				$('input[name="_lpr_course_final"]').bind('click change', function () {
-					if ($(this).val() == 'yes') {
-						$(this).closest('.rwmb-field').next().show();
-					} else {
-						$(this).closest('.rwmb-field').next().hide();
-					}
-				}).filter(":checked").trigger('change')
-			</script>
-			<?php
-			$script = ob_get_clean();
-			$script = preg_replace( '!</?script>!', '', $script );
-			learn_press_enqueue_script( $script );
+		/**
+		 * @param string $fields
+		 *
+		 * @return string
+		 */
+		public function posts_fields( $fields ): string {
+			if ( ! $this->is_page_list_posts_on_backend() ) {
+				return $fields;
+			}
+
+			$fields = ' DISTINCT ' . $fields;
+			if ( $this->get_order_by() == 'price' ) {
+				$fields .= ', pm_price.meta_value as course_price';
+			}
+
+			return $fields;
+		}
+
+		public function _posts_join_paged_course_items( $join ) {
+			global $wpdb;
+
+			$course_id = $this->_filter_items_by_course();
+			if ( $course_id || LP_Request::get_param( 'orderby' ) === 'course-name' ) {
+				$join .= " LEFT JOIN {$wpdb->prefix}learnpress_section_items si ON {$wpdb->posts}.ID = si.item_id";
+				$join .= " LEFT JOIN {$wpdb->prefix}learnpress_sections s ON s.section_id = si.section_id";
+				$join .= " LEFT JOIN {$wpdb->posts} c ON c.ID = s.section_course_id";
+			}
+
+			return $join;
+		}
+
+		public function _posts_where_paged_course_items( $where ) {
+			global $wpdb;
+
+			$course_id = $this->_filter_items_by_course();
+			if ( $course_id ) {
+				$where .= $wpdb->prepare( ' AND (c.ID = %d)', $course_id );
+				$where .= $wpdb->prepare( " AND {$wpdb->posts}.post_status = %s", 'publish' );
+			}
+
+			return $where;
+		}
+
+		/**
+		 * @param $join
+		 *
+		 * @return string
+		 */
+		public function posts_join_paged( $join ) {
+			global $wpdb;
+
+			if ( ! $this->is_page_list_posts_on_backend() ) {
+				return $join;
+			}
+
+			if ( ! isset( $_GET['orderby'] ) || $_GET['orderby'] !== 'price' ) {
+				return $join;
+			}
+
+			$join .= " LEFT JOIN {$wpdb->postmeta} pm_price ON pm_price.post_id = {$wpdb->posts}.ID AND pm_price.meta_key = '_lp_price'";
+
+			return $join;
+		}
+
+		/**
+		 * @param $where
+		 *
+		 * @return mixed|string
+		 */
+		public function posts_where_paged( $where ) {
+			global $wpdb;
+
+			if ( ! $this->is_page_list_posts_on_backend() ) {
+				return $where;
+			}
+
+			$filter_price = LP_Helper::sanitize_params_submitted( $_REQUEST['filter_price'] ?? 0 );
+
+			if ( array_key_exists( 'filter_price', $_REQUEST ) ) {
+				if ( $filter_price == 0 ) {
+					$where .= ' AND ( pm_price.meta_value IS NULL || pm_price.meta_value = 0 )';
+				} else {
+					$where .= $wpdb->prepare( ' AND ( pm_price.meta_value = %s )', $filter_price );
+				}
+			}
+
+			$not_in = $wpdb->prepare(
+				"
+				SELECT ID
+				FROM {$wpdb->posts} p
+				INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID AND pm.meta_key = %s
+				WHERE pm.meta_value = %s
+				",
+				'_lp_preview_course',
+				'yes'
+			);
+
+			$where .= " AND {$wpdb->posts}.ID NOT IN( {$not_in} )";
+
+			return $where;
+		}
+
+		/**
+		 * @param $orderby
+		 *
+		 * @return string
+		 */
+		public function posts_orderby( $orderby ) {
+			if ( ! $this->is_page_list_posts_on_backend() ) {
+				return $orderby;
+			}
+
+			$order = $this->get_order_sort();
+			switch ( $this->get_order_by() ) {
+				case 'price':
+					$orderby = "CAST(pm_price.meta_value AS UNSIGNED) {$order}";
+			}
+
+			return $orderby;
+		}
+
+		/**
+		 * @param $columns
+		 *
+		 * @return mixed
+		 */
+		public function sortable_columns( $columns ) {
+			$columns['instructor'] = 'author';
+			$columns['price']      = 'price';
+
+			return $columns;
 		}
 
 		/**
 		 * Add columns to admin manage course page
 		 *
-		 * @param  array $columns
+		 * @param array $columns
 		 *
 		 * @return array
 		 */
-		function columns_head( $columns ) {
-			$user = wp_get_current_user();
-			if ( in_array( 'lpr_teacher', $user->roles ) ) {
+		public function columns_head( $columns ) {
+			$user   = wp_get_current_user();
+			$keys   = array_keys( $columns );
+			$values = array_values( $columns );
+			$pos    = array_search( 'title', $keys );
+
+			if ( ! empty( $columns['author'] ) ) {
 				unset( $columns['author'] );
 			}
-			return $columns;
+
+			if ( $pos !== false ) {
+				array_splice( $keys, $pos + 1, 0, array( 'instructor', 'sections', 'students', 'price' ) );
+				array_splice(
+					$values,
+					$pos + 1,
+					0,
+					array(
+						esc_html__( 'Author', 'learnpress' ),
+						esc_html__( 'Content', 'learnpress' ),
+						esc_html__( 'Students', 'learnpress' ),
+						esc_html__( 'Price', 'learnpress' ),
+					)
+				);
+
+				if ( $pos === 0 ) {
+					array_unshift( $keys, 'thumbnail' );
+					array_unshift( $values, esc_html__( 'Thumbnail', 'learnpress' ) );
+				} else {
+					array_splice( $keys, $pos, 0, array( 'thumbnail' ) );
+					array_splice( $values, $pos, 0, array( esc_html__( 'Thumbnail', 'learnpress' ) ) );
+				}
+
+				$columns = array_combine( $keys, $values );
+			} else {
+				$columns['instructor'] = esc_html__( 'Author', 'learnpress' );
+				$columns['sections']   = esc_html__( 'Content', 'learnpress' );
+				$columns['students']   = esc_html__( 'Students', 'learnpress' );
+				$columns['price']      = esc_html__( 'Price', 'learnpress' );
+			}
+
+			$columns['taxonomy-course_category'] = esc_html__( 'Categories', 'learnpress' );
+
+			if ( in_array( 'lp_teacher', $user->roles ) ) {
+				unset( $columns['instructor'] );
+			}
+
+			return apply_filters( 'lp/admin/courses/columns', $columns );
 		}
-	} // end LPR_Course_Post_Type
-	new LPR_Course_Post_Type();
+
+		/**
+		 * Print content for custom column
+		 *
+		 * @param string $column
+		 * @param int $post_id
+		 *
+		 * @throws Exception
+		 */
+		public function columns_content( $column, $post_id = 0 ) {
+			global $post;
+
+			$course = learn_press_get_course( $post->ID );
+
+			switch ( $column ) {
+				case 'thumbnail':
+					echo wp_kses_post( $course->get_image( 'thumbnail' ) );
+					break;
+				case 'instructor':
+					$this->column_instructor( $post->ID );
+					break;
+				case 'sections':
+					$curd            = new LP_Course_CURD();
+					$number_sections = $curd->count_sections( $post_id );
+					if ( $number_sections ) {
+						$output     = sprintf( _n( '<strong>%d</strong> section', '<strong>%d</strong> sections', $number_sections, 'learnpress' ), $number_sections );
+						$html_items = array();
+						//$post_types = get_post_types( null, 'objects' );
+
+						$course_item_types = CourseModel::item_types_support();
+						foreach ( $course_item_types as $item_type ) {
+							$count_item = $course->count_items( $item_type );
+
+							if ( ! $count_item ) {
+								continue;
+							}
+
+							/*$post_type_object = $post_types[ $item_type ];
+							$singular_name    = $post_type_object->labels->singular_name;
+							$plural_name      = $post_type_object->label;
+							if ( $count_item > 1 || $count_item == 0 ) {
+								$label_item = $plural_name;
+							} else {
+								$label_item = $singular_name;
+							}*/
+							$html_items[] = sprintf(
+								'<strong>%1$d</strong> %2$s',
+								$count_item,
+								LP_Helper::get_i18n_string_plural( $count_item, $item_type, false )
+							);
+						}
+
+						$html_items = apply_filters( 'learn-press/course-count-items', $html_items );
+
+						if ( $html_items ) {
+							$output .= ' (' . implode( ', ', $html_items ) . ')';
+						}
+
+						echo wp_kses_post( $output );
+					} else {
+						esc_html_e( 'No content', 'learnpress' );
+					}
+
+					break;
+
+				case 'price':
+					echo wp_kses_post( $course->get_course_price_html() );
+					break;
+				case 'students':
+					$count = $course->get_total_user_enrolled_or_purchased();
+					echo '<span class="lp-label-counter' . ( ! $count ? ' disabled' : '' ) . '">' . ( $count ? $count : 0 ) . '</span>';
+					break;
+			}
+		}
+
+		/**
+		 * Save course post
+		 *
+		 * @param int $post_id
+		 * @param WP_Post|null $post
+		 * @param bool $is_update
+		 *
+		 * @since 4.2.6.9
+		 * @version 1.0.2
+		 */
+		public function save_post( int $post_id, WP_Post $post = null, bool $is_update = false ) {
+			try {
+				$wp_screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+				// Save to table learnpress_courses
+				LP_Install::instance()->create_table_courses();
+				if ( empty( $post ) ) {
+					$post = get_post( $post_id );
+				}
+
+				/*if ( $post->post_status === 'auto-draft' ) {
+					return;
+				}*/
+
+				$courseModel = CourseModel::find( $post_id, true );
+				if ( ! $courseModel ) {
+					$courseModel = new CourseModel( $post );
+				}
+
+				// Merge object post and courseModel
+				$new_obj     = (array) $post;
+				$old_obj     = (array) $courseModel;
+				$old_now     = array_merge( $old_obj, $new_obj );
+				$courseModel = new CourseModel( $old_now );
+
+				// Get all metadata of course
+				if ( $is_update && empty( $wp_screen ) ) {
+					$coursePost = new CoursePostModel( $courseModel );
+					$coursePost->get_all_metadata();
+					$courseModel->meta_data = $coursePost->meta_data;
+				}
+
+				// Save option single course
+				include_once LP_PLUGIN_PATH . 'inc/admin/class-lp-admin.php';
+				$lp_meta_box_course = new LP_Meta_Box_Course();
+				$ground_fields      = $lp_meta_box_course->metabox( $courseModel->ID );
+				// Save meta fields
+				foreach ( $ground_fields as $fields ) {
+					if ( ! isset( $fields['content'] ) ) {
+						continue;
+					}
+					foreach ( $fields['content'] as $meta_key => $option ) {
+						$option->id = $meta_key;
+						if ( ! $option instanceof LP_Meta_Box_Field ) {
+							continue;
+						}
+
+						if ( isset( $_POST[ $meta_key ] ) ) {
+							$value_saved = $option->save( $courseModel->ID );
+							if ( ! empty( $value_saved ) ) {
+								$courseModel->meta_data->{$meta_key} = $value_saved;
+							} else {
+								$courseModel->meta_data->{$meta_key} = get_post_meta( $courseModel->ID, $meta_key, true );
+							}
+						} elseif ( ! $is_update ) {
+							$courseModel->meta_data->{$meta_key} = $option->default ?? '';
+						} elseif ( ! empty( $wp_screen ) && LP_COURSE_CPT === $wp_screen->id ) {
+							$value_saved                         = $option->save( $courseModel->ID );
+							$courseModel->meta_data->{$meta_key} = $value_saved;
+						}
+					}
+				}
+
+				// For case bulk edit multiple courses change author
+				$bulk_edit = LP_Request::get_param( 'bulk_edit', false );
+				if ( ! empty( $bulk_edit ) ) {
+					$post_author = LP_Request::get_param( 'post_author', 0, 'int' );
+					if ( $post_author != -1 ) { // -1 is for no change author
+						$courseModel->post_author = $post_author;
+					}
+				} elseif ( ! empty( $_REQUEST['_post_author'] ) ) {
+					// Not use key 'post_author' on single edit course, it special key of WP, Gutenberg save will not submit this key.
+					$courseModel->post_author = LP_Request::get_param( '_post_author', 0, 'int' );
+					/**
+					 * Save author to post table
+					 * Not use PostModel::save() or CoursePostModel::save() here
+					 * because it calls wp_update_post(), has hook 'save_post', it will cause infinite loop
+					 */
+					$lp_db                     = LP_Database::getInstance();
+					$filter_update             = new LP_Post_Type_Filter();
+					$filter_update->collection = $lp_db->tb_posts;
+					$filter_update->set[]      = "post_author = {$courseModel->post_author}";
+					$filter_update->where[]    = $lp_db->wpdb->prepare( 'AND ID = %d', $courseModel->ID );
+					$lp_db->update_execute( $filter_update );
+					clean_post_cache( $post->ID );
+				}
+
+				$this->save_price( $courseModel );
+				$courseModel->save();
+				// End save to table learnpress_courses
+
+				// Save extra info course
+				// Save in background.
+				$bg = LP_Background_Single_Course::instance();
+				$bg->data(
+					array(
+						'handle_name' => 'save_post',
+						'course_id'   => $post_id,
+						'data'        => $_POST ?? [],
+					)
+				)->dispatch();
+			} catch ( Throwable $e ) {
+				error_log( __METHOD__ . ' ' . $e->getMessage() );
+			}
+		}
+
+		/**
+		 * Save price course
+		 *
+		 * @return void
+		 */
+		protected function save_price( CourseModel &$courseObj ) {
+			$coursePost = new CoursePostModel( $courseObj );
+
+			$regular_price = $courseObj->get_regular_price();
+			$sale_price    = $courseObj->get_sale_price();
+			if ( (float) $regular_price < 0 ) {
+				$courseObj->meta_data->{CoursePostModel::META_KEY_REGULAR_PRICE} = '';
+				$regular_price = $courseObj->get_regular_price();
+			}
+
+			if ( $sale_price !== '' && (float) $sale_price > (float) $regular_price ) {
+				$courseObj->meta_data->{CoursePostModel::META_KEY_SALE_PRICE} = '';
+				$sale_price = $courseObj->get_sale_price();
+			}
+
+			// Save sale regular price and sale price to table postmeta
+			$coursePost->save_meta_value_by_key( CoursePostModel::META_KEY_REGULAR_PRICE, $regular_price );
+			$coursePost->save_meta_value_by_key( CoursePostModel::META_KEY_SALE_PRICE, $sale_price );
+
+			$has_sale = $courseObj->has_sale_price();
+			if ( $has_sale ) {
+				$courseObj->is_sale = 1;
+				$coursePost->save_meta_value_by_key( CoursePostModel::META_KEY_IS_SALE, 1 );
+			} else {
+				$courseObj->is_sale = 0;
+				delete_post_meta( $courseObj->get_id(), CoursePostModel::META_KEY_IS_SALE );
+			}
+
+			// Set price to sort on lists.
+			$courseObj->price_to_sort = $courseObj->get_price();
+			$coursePost->save_meta_value_by_key( CoursePostModel::META_KEY_PRICE, $courseObj->price_to_sort );
+		}
+
+		/**
+		 * Instance LP_Course_Post_Type.
+		 *
+		 * @return LP_Course_Post_Type|null
+		 */
+		public static function instance() {
+			if ( ! self::$_instance ) {
+				self::$_instance = new self();
+			}
+
+			return self::$_instance;
+		}
+	}
+
+	$course_post_type = LP_Course_Post_Type::instance();
 }
-
-

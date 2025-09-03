@@ -1,180 +1,268 @@
 <?php
+/**
+ * Class LP_Lesson_Post_Type
+ *
+ * @author  ThimPress
+ * @package LearnPress/Classes
+ * @version 3.0.0
+ */
 
-if ( !defined( 'ABSPATH' ) ) {
-	exit; // Exit if accessed directly
-}
+/**
+ * Prevent loading this file directly
+ */
+defined( 'ABSPATH' ) || exit();
 
-if ( !class_exists( 'LPR_Lesson_Post_Type' ) ) {
-	// class LPR_Lesson_Post_Type
-	final class LPR_Lesson_Post_Type {
-		private static $loaded = false;
+if ( ! class_exists( 'LP_Lesson_Post_Type' ) ) {
 
-		function __construct() {
-			if ( self::$loaded ) return;
+	/**
+	 * Class LP_Lesson_Post_Type
+	 */
+	final class LP_Lesson_Post_Type extends LP_Abstract_Post_Type {
+		/**
+		 * @var null
+		 */
+		protected static $_instance = null;
 
-			add_action( 'init', array( $this, 'register_post_type' ) );
+		/**
+		 * @var string
+		 */
+		protected $_post_type = LP_LESSON_CPT;
 
-			add_action( 'admin_head', array( $this, 'enqueue_script' ) );
-			add_action( 'admin_init', array( $this, 'add_meta_boxes' ), 0 );
+		/**
+		 * LP_Lesson_Post_Type constructor.
+		 *
+		 * @param $post_type
+		 */
+		public function __construct() {
 
-			add_filter( 'manage_lpr_lesson_posts_columns', array( $this, 'columns_head' ) );
-			add_action( 'manage_lpr_lesson_posts_custom_column', array( $this, 'columns_content' ), 10, 2 );
-			add_action( 'save_post_lpr_lesson', array( $this, 'update_lesson_meta' ) );
-			add_filter( 'posts_fields', array( $this, 'posts_fields' ) );
-			add_filter( 'posts_join_paged', array( $this, 'posts_join_paged' ) );
-			add_filter( 'posts_where_paged', array( $this, 'posts_where_paged' ) );
-			add_filter( 'posts_orderby', array( $this, 'posts_orderby' ) );
-			add_filter( 'manage_edit-lpr_lesson_sortable_columns', array( $this, 'columns_sortable' ) );
+			// $this->add_map_method( 'before_delete', 'before_delete_lesson' );
+			// hide View Lesson link if not assigned to course
 
-			self::$loaded = true;
+			add_filter( 'views_edit-' . LP_LESSON_CPT, array( $this, 'views_pages' ), 10 );
+
+			parent::__construct();
 		}
 
 		/**
-		 * Register lesson post type
+		 * Handle when save post.
+		 *
+		 * @param int $post_id
+		 * @param WP_Post|null $post
+		 * @param bool $is_update
+		 *
+		 * @return void
+		 * @since 4.2.7.6
+		 * @version 1.0.0
 		 */
-		function register_post_type() {
+		public function save_post( int $post_id, WP_Post $post = null, bool $is_update = false ) {
+			// Clear cache
+			$lpCache = new LP_Cache();
+			$lpCache->clear( "lessonPostModel/find/{$post_id}" );
+			$lpCache->clear( "lessonModel/find/{$post_id}" );
+		}
 
-			register_post_type( LPR_LESSON_CPT,
-				array(
-					'labels'             => array(
-						'name'               => __( 'Lessons', 'learn_press' ),
-						'menu_name'          => __( 'Lessons', 'learn_press' ),
-						'singular_name'      => __( 'Lesson', 'learn_press' ),
-						'add_new_item'       => __( 'Add New Lesson', 'learn_press' ),
-						'all_items'          => __( 'Lessons', 'learn_press' ),
-						'view_item'          => __( 'View Lesson', 'learn_press' ),
-						'add_new'            => __( 'Add New', 'learn_press' ),
-						'edit_item'          => __( 'Edit Lesson', 'learn_press' ),
-						'update_item'        => __( 'Update Lesson', 'learn_press' ),
-						'search_items'       => __( 'Search Lesson', 'learn_press' ),
-						'not_found'          => __( 'No lesson found', 'learn_press' ),
-						'not_found_in_trash' => __( 'No lesson found in Trash', 'learn_press' ),
-					),
-					'public'             => false,
-					'taxonomies'         => array( 'lesson-tag' ),
-					'publicly_queryable' => false,
-					'show_ui'            => true,
-					'has_archive'        => false,
-					'capability_type'    => LPR_LESSON_CPT,
-					'map_meta_cap'       => true,
-					'show_in_menu'       => 'learn_press',
-					'show_in_admin_bar'  => true,
-					'show_in_nav_menus'  => true,
-					'supports'           => array(
-						'title',
-						'editor',
-						'thumbnail',
-						'post-formats',
-						'revisions',
-						'author',
-						'excerpt'
-					),
-					'hierarchical'       => true,
-					'rewrite'            => array( 'slug' => _x( 'lessons', 'Permalink Slug', 'learn_press' ), 'hierarchical' => true, 'with_front' => false )
-				)
-			);
+		/**
+		 * Filter items unassigned.
+		 *
+		 * @param string $where
+		 *
+		 * @return string
+		 */
+		public function posts_where_paged( $where ): string {
 
-			register_taxonomy( 'lesson-tag', array( LPR_LESSON_CPT ),
-				array(
-					'labels'            => array(
-						'name'          => __( 'Tag', 'learn_press' ),
-						'menu_name'     => __( 'Tag', 'learn_press' ),
-						'singular_name' => __( 'Tag', 'learn_press' ),
-						'add_new_item'  => __( 'Add New Tag', 'learn_press' ),
-						'all_items'     => __( 'All Tags', 'learn_press' )
-					),
-					'public'            => true,
-					'hierarchical'      => false,
-					'show_ui'           => true,
-					'show_admin_column' => 'true',
-					'show_in_nav_menus' => true,
-					'rewrite'           => array( 'slug' => _x( 'lesson-tag', 'Permalink Slug', 'learn_press' ), 'hierarchical' => true, 'with_front' => false ),
-				)
+			if ( ! $this->is_page_list_posts_on_backend() ) {
+				return $where;
+			}
+
+			global $wpdb;
+
+			if ( 'yes' === LP_Request::get( 'unassigned' ) ) {
+				$where .= $wpdb->prepare(
+					"
+                    AND {$wpdb->posts}.ID NOT IN(
+                        SELECT si.item_id
+                        FROM {$wpdb->learnpress_section_items} si
+                        INNER JOIN {$wpdb->posts} p ON p.ID = si.item_id
+                        WHERE p.post_type = %s
+                    )
+                	",
+					LP_LESSON_CPT
+				);
+			}
+
+			$preview = LP_Request::get( 'preview' );
+
+			if ( $preview ) {
+				$clause = $wpdb->prepare(
+					"
+                    SELECT ID
+                    FROM {$wpdb->posts} p
+                    INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = %s
+                    WHERE pm.meta_value = %s
+                    AND p.post_type = %s",
+					'_lp_preview',
+					'yes',
+					LP_LESSON_CPT
+				);
+
+				$in = '';
+				if ( 'no' === $preview ) {
+					$in = 'NOT';
+				}
+
+				$where .= " AND {$wpdb->posts}.ID {$in} IN({$clause})";
+			}
+
+			return $where;
+		}
+
+		/**
+		 * Add filters to lesson view.
+		 *
+		 * @param array $views
+		 *
+		 * @return array
+		 * @since 3.0.0
+		 * @editor tungnx
+		 * @modify 4.1.4.1
+		 */
+		public function views_pages( array $views ): array {
+			$count_unassigned_lesson = LP_Course_DB::getInstance()->get_total_item_unassigned( LP_LESSON_CPT );
+
+			if ( $count_unassigned_lesson > 0 ) {
+				$views['unassigned'] = sprintf(
+					'<a href="%s" class="%s">%s <span class="count">(%d)</span></a>',
+					admin_url( 'edit.php?post_type=' . LP_LESSON_CPT . '&unassigned=yes' ),
+					isset( $_GET['unassigned'] ) ? 'current' : '',
+					__( 'Unassigned', 'learnpress' ),
+					$count_unassigned_lesson
+				);
+			}
+
+			$total_preview_items = LP_Lesson_DB::getInstance()->get_total_preview_items();
+			if ( $total_preview_items > 0 ) {
+				$views['lesson-preview'] = sprintf(
+					'<a href="%s" class="%s">%s <span class="count">(%d)</span></a>',
+					admin_url( 'edit.php?post_type=' . LP_LESSON_CPT . '&preview=yes' ),
+					isset( $_GET['preview'] ) && $_GET['preview'] === 'yes' ? 'current' : '',
+					__( 'Preview', 'learnpress' ),
+					$total_preview_items
+				);
+			}
+
+			$total_no_preview_items = LP_Lesson_DB::getInstance()->get_total_no_preview_items( $total_preview_items );
+			if ( $total_no_preview_items > 0 ) {
+				$views['lesson-no-preview'] = sprintf(
+					'<a href="%s" class="%s">%s <span class="count">(%d)</span></a>',
+					admin_url( 'edit.php?post_type=' . LP_LESSON_CPT . '&preview=no' ),
+					isset( $_GET['preview'] ) && $_GET['preview'] === 'no' ? 'current' : '',
+					__( 'No Preview', 'learnpress' ),
+					$total_no_preview_items
+				);
+			}
+
+			return $views;
+		}
+
+		/**
+		 * Register lesson post type.
+		 */
+		public function args_register_post_type(): array {
+
+			return array(
+				'labels'              => array(
+					'name'               => esc_html__( 'Lessons', 'learnpress' ),
+					'menu_name'          => esc_html__( 'Lessons', 'learnpress' ),
+					'singular_name'      => esc_html__( 'Lesson', 'learnpress' ),
+					'add_new_item'       => esc_html__( 'Add A New Lesson', 'learnpress' ),
+					'all_items'          => esc_html__( 'Lessons', 'learnpress' ),
+					'view_item'          => esc_html__( 'View Lesson', 'learnpress' ),
+					'add_new'            => esc_html__( 'Add New', 'learnpress' ),
+					'edit_item'          => esc_html__( 'Edit Lesson', 'learnpress' ),
+					'update_item'        => esc_html__( 'Update Lesson', 'learnpress' ),
+					'search_items'       => esc_html__( 'Search Lessons', 'learnpress' ),
+					'not_found'          => esc_html__( 'No lesson found', 'learnpress' ),
+					'not_found_in_trash' => esc_html__( 'There was no lesson found in the trash', 'learnpress' ),
+				),
+				'public'              => true,
+				'query_var'           => true,
+				'taxonomies'          => array( 'lesson_tag' ),
+				'publicly_queryable'  => true,
+				'show_ui'             => true,
+				'has_archive'         => false,
+				'capability_type'     => LP_LESSON_CPT,
+				'map_meta_cap'        => true,
+				'show_in_menu'        => 'learn_press',
+				'show_in_admin_bar'   => true,
+				'show_in_nav_menus'   => true,
+				'show_in_rest'        => learn_press_user_maybe_is_a_teacher(),
+				'supports'            => array(
+					'title',
+					'editor',
+					'revisions',
+					'comments',
+				),
+				'hierarchical'        => true,
+				'rewrite'             => array(
+					'slug'         => 'lessons',
+					'hierarchical' => true,
+					'with_front'   => false,
+				),
+				'exclude_from_search' => true,
 			);
 		}
 
-		function add_meta_boxes() {
-			$prefix     = '_lpr_';
-			$meta_boxes = array(
-				'id'     => 'lesson_settings',
-				'title'  => __( 'Lesson Settings', 'learn_press' ),
-				'pages'  => array( LPR_LESSON_CPT ),
-				'fields' => array(
-					array(
-						'name' => __( 'Lesson Duration', 'learn_press' ),
-						'id'   => "{$prefix}lesson_duration",
-						'type' => 'number',
-						'desc' => __( 'The length of the lesson (in minutes)', 'learn_press' ),
-						'std'  => 30,
-					),
-					array(
-						'name'    => __( 'Preview Lesson', 'learn_press' ),
-						'id'      => "{$prefix}lesson_preview",
-						'type'    => 'radio',
-						'desc'    => __( 'If this is a preview lesson, then student can view this lesson content without taking the course', 'learn_press' ),
-						'options' => array(
-							'preview'     => __( 'Yes', 'learn_press' ),
-							'not_preview' => __( 'No', 'learn_press' ),
-						),
-						'std'     => 'not_preview'
-					)
-				)
-			);
-
-			new RW_Meta_Box( $meta_boxes );
-
-		}
-
-		function enqueue_script() {
-			if ( 'lpr_lesson' != get_post_type() ) return;
-			LPR_Admin_Assets::enqueue_script( 'select2', LPR_PLUGIN_URL . '/lib/meta-box/js/select2/select2.min.js' );
-			LPR_Admin_Assets::enqueue_style( 'select2', LPR_PLUGIN_URL . '/lib/meta-box/css/select2/select2.css' );
-			ob_start();
-			?>
-			<script>
-				var form = $('#post');
-				form.submit(function (evt) {
-					var $title = $('#title'),
-						is_error = false;
-					if (0 == $title.val().length) {
-						alert('<?php _e( 'Please enter the title of the lesson', 'learn_press' );?>');
-						$title.focus();
-						is_error = true;
-					}
-					if (is_error) {
-						evt.preventDefault();
-						return false;
-					}
-				});
-			</script>
-			<?php
-			$script = ob_get_clean();
-			$script = preg_replace( '!</?script>!', '', $script );
-			learn_press_enqueue_script( $script );
-		}
-
+		/**
+		 * Remove lesson form course items.
+		 *
+		 * @param int $post_id
+		 *
+		 * @since 3.0.0
+		 */
+		/*public function before_delete( int $post_id = 0 ) {
+			$curd = new LP_Lesson_CURD();
+			$curd->delete( $post_id );
+		}*/
 
 		/**
 		 * Add columns to admin manage lesson page
 		 *
-		 * @param  array $columns
+		 * @param array $columns
 		 *
 		 * @return array
 		 */
-		function columns_head( $columns ) {
-
+		public function columns_head( $columns ) {
 			// append new column after title column
-			$pos = array_search( 'title', array_keys( $columns ) );
-			if ( false !== $pos && !array_key_exists( 'lpr_course', $columns ) ) {
+			$pos         = array_search( 'title', array_keys( $columns ) );
+			$new_columns = array(
+				'instructor'  => esc_html__( 'Author', 'learnpress' ),
+				LP_COURSE_CPT => $this->_get_course_column_title(),
+			);
+
+			if ( current_theme_supports( 'post-formats' ) ) {
+				$new_columns['format']   = esc_html__( 'Format', 'learnpress' );
+				$new_columns['duration'] = esc_html__( 'Duration', 'learnpress' );
+			}
+
+			$new_columns['preview'] = esc_html__( 'Preview', 'learnpress' );
+
+			if ( false !== $pos && ! array_key_exists( LP_COURSE_CPT, $columns ) ) {
 				$columns = array_merge(
 					array_slice( $columns, 0, $pos + 1 ),
-					array( 'lpr_course' => __( 'Course', 'learn_press' ) ),
+					$new_columns,
 					array_slice( $columns, $pos + 1 )
 				);
+
 			}
-			unset ( $columns['taxonomy-lesson-tag'] );
+
+			unset( $columns['taxonomy-lesson-tag'] );
 			$user = wp_get_current_user();
-			if ( in_array( 'lpr_teacher', $user->roles ) ) {
+
+			if ( in_array( LP_TEACHER_ROLE, $user->roles ) ) {
+				unset( $columns['instructor'] );
+			}
+
+			if ( ! empty( $columns['author'] ) ) {
 				unset( $columns['author'] );
 			}
 
@@ -187,132 +275,21 @@ if ( !class_exists( 'LPR_Lesson_Post_Type' ) ) {
 		 * @param string $name
 		 * @param int    $post_id
 		 */
-		function columns_content( $name, $post_id ) {
+		public function columns_content( $name, $post_id = 0 ) {
 			switch ( $name ) {
-				case 'lpr_course':
-					$course_id  = get_post_meta( $post_id, '_lpr_course', true );
-					$arr_params = array( 'meta_course' => $course_id );
-					echo '<a href="' . esc_url( add_query_arg( $arr_params ) ) . '">' . ( $course_id ? get_the_title( $course_id ) : __( 'Not assigned yet', 'learn_press' ) ) . '</a>';
-			}
-		}
-
-		/**
-		 * Update lesson meta data
-		 *
-		 * @param $lesson_id
-		 */
-		function update_lesson_meta( $lesson_id ) {
-			$course_id = get_post_meta( $lesson_id, '_lpr_course', true );
-			if ( !$course_id ) {
-				delete_post_meta( $lesson_id, '_lpr_course' );
-				update_post_meta( $lesson_id, '_lpr_course', 0 );
-			}
-		}
-
-		function posts_fields( $fields ) {
-			if ( !is_admin() ) {
-				return $fields;
-			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $fields;
-			}
-			global $post_type;
-			if ( 'lpr_lesson' != $post_type ) {
-				return $fields;
-			}
-
-			$fields = " DISTINCT " . $fields;
-			return $fields;
-		}
-
-		/**
-		 * @param $join
-		 *
-		 * @return string
-		 */
-		function posts_join_paged( $join ) {
-			if ( !is_admin() ) {
-				return $join;
-			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $join;
-			}
-			global $post_type;
-			if ( 'lpr_lesson' != $post_type ) {
-				return $join;
-			}
-			global $wpdb;
-			$join .= " LEFT JOIN {$wpdb->postmeta} ON {$wpdb->posts}.ID = {$wpdb->postmeta}.post_id";
-			$join .= " LEFT JOIN {$wpdb->posts} AS c ON c.ID = {$wpdb->postmeta}.meta_value";
-			return $join;
-		}
-
-		/**
-		 * @param $where
-		 *
-		 * @return mixed|string
-		 */
-		function posts_where_paged( $where ) {
-
-			if ( !is_admin() ) {
-				return $where;
-			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $where;
-			}
-			global $post_type;
-			if ( 'lpr_lesson' != $post_type ) {
-				return $where;
-			}
-			global $wpdb;
-
-
-			if ( isset ( $_GET['meta_course'] ) ) {
-				$where .= " AND (
-                    {$wpdb->postmeta}.meta_key='_lpr_course'
-                )";
-				$where .= " AND (
-                	{$wpdb->postmeta}.meta_value='" . intval( $_GET['meta_course'] ) . "'
-           		 )";
-			}
-			if ( isset( $_GET['s'] ) ) {
-				$s = $_GET['s'];
-				if ( empty( $s ) ) {
-					$where .= " AND ( c.post_title IS NULL)";
-				} else {
-					$where = preg_replace(
-						"/\.post_content\s+LIKE\s*(\'[^\']+\')\s*\)/",
-						" .post_content LIKE '%$s%' ) OR (c.post_title LIKE '%$s%' )", $where
-					);
-				}
-			}
-
-			return $where;
-		}
-
-		/**
-		 * @param $order_by_statement
-		 *
-		 * @return string
-		 */
-		function posts_orderby( $order_by_statement ) {
-			if ( !is_admin() ) {
-				return $order_by_statement;
-			}
-			global $pagenow;
-			if ( $pagenow != 'edit.php' ) {
-				return $order_by_statement;
-			}
-			global $post_type;
-			if ( 'lpr_lesson' != $post_type ) {
-				return $order_by_statement;
-			}
-			if ( isset ( $_GET['orderby'] ) && isset ( $_GET['order'] ) ) {
-				$order_by_statement = "c.post_title {$_GET['order']}";
-				return $order_by_statement;
+				case 'instructor':
+					$this->column_instructor( $post_id );
+					break;
+				case LP_COURSE_CPT:
+					$this->_get_item_course( $post_id );
+					break;
+				case 'preview':
+					$lesson_is_preview = 'yes' === get_post_meta( $post_id, '_lp_preview', true );
+					echo $lesson_is_preview ? '<span class="dashicons dashicons-saved" style="color: #00c700"></span>' : '';
+					break;
+				case 'format':
+					learn_press_item_meta_format( $post_id, __( 'Standard', 'learnpress' ) );
+					break;
 			}
 		}
 
@@ -321,12 +298,44 @@ if ( !class_exists( 'LPR_Lesson_Post_Type' ) ) {
 		 *
 		 * @return mixed
 		 */
-		function columns_sortable( $columns ) {
-			$columns['lpr_course'] = 'course';
+		public function sortable_columns( $columns ) {
+			$columns[ LP_COURSE_CPT ] = 'course-name';
+			$columns['author']        = 'author';
+
 			return $columns;
 		}
 
-	}// end LPR_Lesson_Post_Type
-}
-new LPR_Lesson_Post_Type();
+		/**
+		 * Lesson assigned view.
+		 *
+		 * @since 3.0.0
+		 */
+		public function lesson_assigned() {
+			learn_press_admin_view( 'meta-boxes/course/assigned.php' );
+		}
 
+		public function meta_boxes() {
+			return array(
+				'lesson_assigned' => array(
+					'title'    => esc_html__( 'Assigned', 'learnpress' ),
+					'callback' => array( $this, 'lesson_assigned' ),
+					'context'  => 'side',
+					'priority' => 'high',
+				),
+			);
+		}
+
+		/**
+		 * @return LP_Lesson_Post_Type|null
+		 */
+		public static function instance() {
+			if ( ! self::$_instance ) {
+				self::$_instance = new self();
+			}
+
+			return self::$_instance;
+		}
+	}
+
+	$lesson_post_type = LP_Lesson_Post_Type::instance();
+}

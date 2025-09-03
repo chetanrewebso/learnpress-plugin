@@ -1,58 +1,61 @@
 <?php
 /**
- * Template for displaying the form let user fill out their information to become a teacher
+ * Template for displaying the form let user fill out their information to become a teacher.
+ *
+ * This template can be overridden by copying it to yourtheme/learnpress/global/become-teacher-form.php.
+ *
+ * @author  ThimPress
+ * @package  Learnpress/Templates
+ * @version  4.1.5.1
  */
 
-$method  = $atts['method'];
-$request = $method == 'post' ? $_POST : $_REQUEST;
-$is_logged_in = is_user_logged_in();
-$disabled = !$is_logged_in ? 'disabled="disabled"' : '';
+defined( 'ABSPATH' ) || exit();
+
+$user        = learn_press_get_current_user();
+$bat_name    = LP_Helper::sanitize_params_submitted( $_POST['bat_name'] ?? $user->get_display_name() );
+$bat_email   = LP_Helper::sanitize_params_submitted( $_POST['bat_email'] ?? $user->get_email() );
+$bat_phone   = LP_Helper::sanitize_params_submitted( $_POST['bat_phone'] ?? '' );
+$bat_message = LP_Helper::sanitize_params_submitted( $_POST['bat_message'] ?? '' );
 ?>
-<div class="become-teacher-form">
-	<?php if ( !$is_logged_in ){ ?>
-	<p class="lp-message-login-requires"><?php printf( __( 'You have <a href="%s">login</a> to fill out this form', 'learn_press' ), wp_login_url( add_query_arg( '', '' ) ) ); ?></p>
-	<?php } ?>
 
-	<form name="become_teacher_form" method="<?php echo $method; ?>" enctype="multipart/form-data" action="<?php echo $atts['action']; ?>">
-		<?php if ( $fields ): ?>
-			<ul>
-				<?php foreach ( $fields as $name => $option ): ?>
-					<?php
-					$option        = wp_parse_args(
-						$option,
-						array(
-							'title'       => '',
-							'type'        => '',
-							'def'         => '',
-							'placeholder' => ''
-						)
-					);
-					$value         = !empty( $request[$name] ) ? $request[$name] : ( !empty( $option['def'] ) ? $option['def'] : '' );
-					$requested     = strtolower( $_SERVER['REQUEST_METHOD'] ) == $method;
-					$error_message = null;
-					if ( $requested ) {
-						$error_message = apply_filters( 'learn_press_become_teacher_form_validate_' . $name, $value );
-					}
+<div id="learn-press-become-teacher-form" class="become-teacher-form learn-press-form">
+	<?php if ( ! empty( $title ) ) : ?>
+		<h3><?php echo esc_html( $title ); ?></h3>
+	<?php endif ?>
 
-					?>
-					<li>
-						<label><?php echo $option['title']; ?></label>
-						<?php
-						switch ( $option['type'] ) {
-							case 'text':
-							case 'email':
-								printf( '<input type="%s" name="%s" placeholder="%s" value="%s" %s />', $option['type'], $name, $option['placeholder'], esc_attr( $value ), $disabled );
-								break;
-						}
-						if ( $error_message ) {
-							printf( '<p class="error">%s</p>', $error );
-						}
-						?>
-					</li>
-				<?php endforeach; ?>
-			</ul>
-			<input type="hidden" name="action" value="become_a_teacher" />
-			<button type="submit" <?php echo $disabled;?>><?php echo $atts['submit_button_text']; ?></button>
-		<?php endif; ?>
+	<form name="become-teacher-form" method="post" enctype="multipart/form-data" action="">
+		<?php if ( ! empty( $description ) ) : ?>
+			<p class="become-teacher-form__description"><?php echo wp_kses_post( $description ); ?></p>
+		<?php endif ?>
+
+		<ul class="become-teacher-fields form-fields">
+			<?php do_action( 'learnpress/become-a-teacher/before-form' ); ?>
+
+				<li class="form-field">
+					<label for="bat_name"><?php esc_html_e( 'Name', 'learnpress' ); ?></label>
+					<input type="text" name="bat_name" required placeholder="<?php esc_attr_e( 'Your name', 'learnpress' ); ?>" value="<?php echo esc_attr( $bat_name ); ?>">
+				</li>
+				<li class="form-field">
+					<label for="bat_email"><?php esc_html_e( 'Email', 'learnpress' ); ?></label>
+					<input type="email" name="bat_email" required placeholder="<?php esc_attr_e( 'Your email address', 'learnpress' ); ?>" value="<?php echo esc_attr( $bat_email ); ?>">
+				</li>
+				<li class="form-field">
+					<label for="bat_phone"><?php esc_html_e( 'Phone', 'learnpress' ); ?></label>
+					<input type="text" name="bat_phone" placeholder="<?php esc_attr_e( 'Your phone number', 'learnpress' ); ?>" value="<?php echo esc_attr( $bat_phone ); ?>">
+				</li>
+				<li class="form-field">
+					<label for="bat_message"><?php esc_html_e( 'Message', 'learnpress' ); ?></label>
+					<textarea name="bat_message" placeholder="<?php esc_attr_e( 'Your message', 'learnpress' ); ?>"><?php echo esc_attr( $bat_message ); ?></textarea>
+				</li>
+
+			<?php do_action( 'learnpress/become-a-teacher/after-form' ); ?>
+
+		</ul>
+
+		<input type="hidden" name="request-become-a-teacher-nonce" value="<?php echo wp_create_nonce( 'request-become-a-teacher' ); ?>">
+
+		<button type="submit" data-text="<?php echo ! empty( $submit_button_process_text ) ? esc_attr( $submit_button_process_text ) : esc_attr__( 'Submitting', 'learnpress' ); ?>">
+			<?php echo ! empty( $submit_button_text ) ? esc_html( $submit_button_text ) : esc_html__( 'Submit', 'learnpress' ); ?>
+		</button>
 	</form>
 </div>
